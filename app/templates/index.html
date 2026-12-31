@@ -1,0 +1,881 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ARRAKIS PULSE | The Spice &amp; Sand Protocol</title>
+  <script>
+    (function () {
+      try {
+        var pref = localStorage.getItem("arrakis-pulse-theme") || "day";
+        if (pref !== "day" && pref !== "night" && pref !== "system") pref = "day";
+        var resolved =
+          pref === "system"
+            ? window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches
+              ? "night"
+              : "day"
+            : pref;
+        document.documentElement.setAttribute("data-theme-preference", pref);
+        document.documentElement.setAttribute("data-theme", resolved);
+      } catch (e) {
+        document.documentElement.setAttribute("data-theme-preference", "day");
+        document.documentElement.setAttribute("data-theme", "day");
+      }
+    })();
+  </script>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/styles.css') }}">
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="topbar-brand">
+        <p class="eyebrow">Desert Digital Twin &amp; Resource Intelligence</p>
+        <h1>{{ app_name }}</h1>
+      </div>
+      <div class="topbar-meta" aria-label="Application mode and metadata">
+        <div class="mode-switch" role="group" aria-label="Application mode">
+          <button type="button" class="mode-switch-btn is-active" data-app-mode="mission" aria-pressed="true">
+            Mission Planner
+          </button>
+          <button type="button" class="mode-switch-btn" data-app-mode="survival" aria-pressed="false">
+            Survival Mode
+          </button>
+        </div>
+        <div class="theme-switch" role="group" aria-label="Display theme">
+          <button type="button" class="theme-switch-btn is-active" data-theme-choice="day" aria-pressed="true">
+            Day
+          </button>
+          <button type="button" class="theme-switch-btn" data-theme-choice="night" aria-pressed="false">
+            Night
+          </button>
+          <button type="button" class="theme-switch-btn" data-theme-choice="system" aria-pressed="false">
+            System
+          </button>
+        </div>
+        <span class="meta-pill">Seed: <strong id="header-seed">—</strong></span>
+        <span class="meta-pill">Grid: <strong>20×20</strong></span>
+        <span class="meta-pill operator-pill" title="Offline local prototype — no external auth">Station: <strong>Local Cmd</strong></span>
+        <div class="alerts-anchor">
+          <button
+            type="button"
+            id="alerts-toggle-btn"
+            class="meta-pill alerts-btn"
+            aria-expanded="false"
+            aria-controls="alerts-popover"
+          >
+            Alerts: <strong id="alerts-count">0</strong>
+          </button>
+          <div id="alerts-popover" class="alerts-popover" role="region" aria-label="Active operational alerts" hidden>
+            <div class="alerts-popover-header">
+              <strong>Operational Alerts</strong>
+              <button type="button" id="alerts-close-btn" class="btn-icon" aria-label="Close alerts">&times;</button>
+            </div>
+            <ul id="alerts-list" class="alerts-list">
+              <li class="muted-value">No active alerts.</li>
+            </ul>
+          </div>
+        </div>
+        <span class="meta-pill status-pill" id="api-status">Ready</span>
+      </div>
+    </header>
+
+    {% if error_message %}
+    <main class="error-page">
+      <section class="panel error-panel" role="alert">
+        <h2>Request Error</h2>
+        <p>{{ error_message }}</p>
+        <a class="btn btn-primary" href="{{ url_for('index') }}">Return to Map</a>
+      </section>
+    </main>
+    {% else %}
+    <div id="error-banner" class="error-banner" role="alert" hidden>
+      <span id="error-message"></span>
+      <button type="button" id="error-dismiss" class="btn-icon" aria-label="Dismiss error">&times;</button>
+    </div>
+
+    <section id="command-overview" class="command-overview" aria-label="Operational Overview">
+      <article class="panel command-card" id="cmd-card-spice">
+        <div class="command-card-top">
+          <span class="command-label">Spice Potential</span>
+          <span class="command-dot is-amber" aria-hidden="true"></span>
+        </div>
+        <strong id="cmd-spice-value" class="command-value">—</strong>
+        <p id="cmd-spice-sub" class="command-sub">Awaiting terrain &amp; extraction plan</p>
+      </article>
+
+      <article class="panel command-card" id="cmd-card-water">
+        <div class="command-card-top">
+          <span class="command-label">Water Reserves</span>
+          <span id="cmd-water-dot" class="command-dot is-cyan" aria-hidden="true"></span>
+        </div>
+        <strong id="cmd-water-value" class="command-value">—</strong>
+        <p id="cmd-water-sub" class="command-sub">Awaiting water allocation</p>
+      </article>
+
+      <article class="panel command-card" id="cmd-card-threat">
+        <div class="command-card-top">
+          <span class="command-label">Threat Index</span>
+          <span id="cmd-threat-dot" class="command-dot is-safe" aria-hidden="true"></span>
+        </div>
+        <strong id="cmd-threat-value" class="command-value">—</strong>
+        <p id="cmd-threat-sub" class="command-sub">Select Threat view or Survival Mode</p>
+      </article>
+
+      <article class="panel command-card" id="cmd-card-missions">
+        <div class="command-card-top">
+          <span class="command-label">Active Missions</span>
+          <span id="cmd-missions-dot" class="command-dot is-ok" aria-hidden="true"></span>
+        </div>
+        <strong id="cmd-missions-value" class="command-value">—</strong>
+        <p id="cmd-missions-sub" class="command-sub">Awaiting planner evaluation</p>
+      </article>
+
+      <article class="panel command-card command-card-wide-mobile" id="cmd-card-ledger">
+        <div class="command-card-top">
+          <span class="command-label">Ledger Integrity</span>
+          <span id="cmd-ledger-dot" class="command-dot is-muted" aria-hidden="true"></span>
+        </div>
+        <strong id="cmd-ledger-value" class="command-value">Checking…</strong>
+        <p id="cmd-ledger-sub" class="command-sub">Checking SQLite health · Ledger module pending</p>
+      </article>
+    </section>
+
+    <main class="workspace">
+      <section class="panel map-panel" aria-label="Interactive desert terrain map">
+        <div class="controls-bar">
+          <form id="seed-form" class="seed-controls" novalidate>
+            <label for="seed-input" class="control-label">Scenario Seed</label>
+            <div class="seed-input-group">
+              <input
+                type="number"
+                id="seed-input"
+                name="seed"
+                min="0"
+                max="2147483647"
+                step="1"
+                value="2026"
+                inputmode="numeric"
+                aria-describedby="seed-hint"
+              >
+              <button type="submit" id="load-seed-btn" class="btn btn-primary">Load Seed</button>
+              <button type="button" id="random-seed-btn" class="btn btn-secondary">Random Seed</button>
+            </div>
+            <span id="seed-hint" class="sr-only">Enter an integer between 0 and 2147483647.</span>
+          </form>
+
+          <div class="view-controls" data-mode-panel="mission" role="group" aria-label="Map visualization mode">
+            <span class="control-label">View Mode</span>
+            <div class="segmented-control">
+              <button type="button" class="segment-btn" data-view-mode="terrain" aria-pressed="false">
+                Terrain
+              </button>
+              <button type="button" class="segment-btn" data-view-mode="spice" aria-pressed="false">
+                Spice Heatmap
+              </button>
+              <button type="button" class="segment-btn is-active" data-view-mode="combined" aria-pressed="true">
+                Combined
+              </button>
+              <button type="button" class="segment-btn" data-view-mode="threat" aria-pressed="false">
+                Threat
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <section id="threat-toolbar" class="threat-toolbar" aria-label="Seismic threat simulation controls" hidden>
+          <form id="threat-form" class="threat-controls-row" novalidate>
+            <div class="threat-field">
+              <label for="threat-step-input" class="control-label">Step (t)</label>
+              <div class="stepper-group">
+                <button type="button" id="threat-prev-btn" class="btn btn-secondary btn-compact" aria-label="Previous step">&minus;1</button>
+                <input
+                  type="number"
+                  id="threat-step-input"
+                  name="step"
+                  class="input-compact"
+                  min="0"
+                  max="50"
+                  step="1"
+                  value="0"
+                  inputmode="numeric"
+                >
+                <button type="button" id="threat-next-btn" class="btn btn-secondary btn-compact" aria-label="Next step">+1</button>
+              </div>
+            </div>
+
+            <div class="threat-field">
+              <label for="threat-forecast-input" class="control-label">Forecast Steps</label>
+              <input
+                type="number"
+                id="threat-forecast-input"
+                name="forecast_steps"
+                class="input-compact"
+                min="1"
+                max="20"
+                step="1"
+                value="5"
+                inputmode="numeric"
+              >
+            </div>
+
+            <div class="threat-actions">
+              <button type="submit" id="threat-apply-btn" class="btn btn-primary btn-compact">Update</button>
+              <button type="button" id="threat-reset-btn" class="btn btn-secondary btn-compact">Reset (t=0)</button>
+            </div>
+          </form>
+
+          <div class="timeline-row">
+            <span class="control-label">Timeline</span>
+            <div id="threat-timeline" class="timeline-pills" role="group" aria-label="Switch between current threat and simulated forecast"></div>
+          </div>
+        </section>
+
+        <div id="forecast-banner" class="forecast-banner" role="status" aria-live="polite" hidden>
+          <span id="forecast-banner-text">Simulated Forecast</span>
+          <button type="button" id="return-current-btn" class="btn btn-secondary btn-compact">Back to Current</button>
+        </div>
+
+        <section id="survival-toolbar" class="survival-toolbar" data-mode-panel="survival" aria-label="Survival Mode controls" hidden>
+          <div class="survival-toolbar-row">
+            <span class="mode-tag survival-sim-badge">Simulated Environment &middot; 1 tile = 100 m &middot; Not live weather</span>
+            <div class="survival-toolbar-actions">
+              <button type="button" id="survival-storm-btn" class="btn btn-secondary btn-compact" aria-pressed="false">
+                Simulate Storm
+              </button>
+              <button type="button" id="survival-traceback-btn" class="btn btn-secondary btn-compact">
+                Trace Back
+              </button>
+              <button type="button" id="survival-clear-trail-btn" class="btn btn-secondary btn-compact">
+                Clear Trail
+              </button>
+              <button type="button" id="survival-reset-crew-btn" class="btn btn-secondary btn-compact">
+                Reset Crew to Base Camp
+              </button>
+            </div>
+          </div>
+          <div id="survival-storm-banner" class="survival-storm-banner" role="status" aria-live="polite" hidden></div>
+          <div id="survival-traceback-box" class="survival-traceback-box" role="status" aria-live="polite" hidden>
+            <div class="traceback-header">
+              <strong id="survival-traceback-title">Trace Back</strong>
+              <button type="button" id="survival-traceback-close" class="btn btn-secondary btn-compact">Clear</button>
+            </div>
+            <p id="survival-traceback-message" class="threat-summary-text"></p>
+            <div id="survival-traceback-meta" class="shortcut-detail"></div>
+          </div>
+        </section>
+
+        <div class="map-zoom-bar" aria-label="Map zoom and pan controls">
+          <span id="map-zoom-hint" class="map-zoom-hint">Pinch or zoom to inspect cells</span>
+          <div class="map-zoom-actions">
+            <button type="button" id="map-zoom-out" class="btn btn-secondary btn-compact" aria-label="Zoom out map" disabled>&minus;</button>
+            <span id="map-zoom-level" class="map-zoom-level" aria-live="polite">1.0&times;</span>
+            <button type="button" id="map-zoom-in" class="btn btn-secondary btn-compact" aria-label="Zoom in map">+</button>
+            <button type="button" id="map-zoom-reset" class="btn btn-secondary btn-compact" disabled>Reset</button>
+          </div>
+        </div>
+
+        <div class="map-stage">
+          <svg
+            id="terrain-map"
+            class="terrain-map"
+            viewBox="0 0 630 630"
+            role="application"
+            aria-label="Interactive 20 by 20 Arrakis terrain grid. Click a cell or use arrow keys to inspect."
+          ></svg>
+          <div id="map-loading" class="map-loading" aria-live="polite" hidden>
+            Loading terrain data…
+          </div>
+        </div>
+
+        <footer id="map-legend" class="legend" aria-label="Map legend">
+          <div class="legend-group" id="terrain-legend">
+            <span class="legend-title">Terrain</span>
+            <span class="legend-item"><span class="swatch swatch-open-desert" aria-hidden="true"></span>Open Desert</span>
+            <span class="legend-item"><span class="swatch swatch-dunes" aria-hidden="true"></span>Dunes</span>
+            <span class="legend-item"><span class="swatch swatch-rocky" aria-hidden="true"></span>Rocky</span>
+            <span class="legend-item"><span class="swatch swatch-hazardous" aria-hidden="true"></span>Hazardous</span>
+          </div>
+
+          <div class="legend-group" id="mission-sites-legend">
+            <span class="legend-title">Sites</span>
+            <span class="legend-item"><span class="marker-key marker-base" aria-hidden="true"></span>Base Camp</span>
+            <span class="legend-item"><span class="marker-key marker-site" aria-hidden="true"></span>Extraction Site (S1–S3)</span>
+            <span class="legend-item"><span class="marker-key marker-recommended" aria-hidden="true"></span>Recommended</span>
+          </div>
+
+          <div class="legend-group legend-spice" id="spice-legend">
+            <span class="legend-title">Spice Density</span>
+            <div class="gradient-legend">
+              <span>0</span>
+              <span class="gradient-bar" aria-hidden="true"></span>
+              <span>100</span>
+            </div>
+          </div>
+
+          <div class="legend-group legend-threat" id="threat-legend" hidden>
+            <span class="legend-title">Threat Zones</span>
+            <span class="legend-item"><span class="swatch swatch-safe" aria-hidden="true"></span>Safe (&lt;25)</span>
+            <span class="legend-item"><span class="swatch swatch-caution" aria-hidden="true"></span>Caution (25–59.9)</span>
+            <span class="legend-item"><span class="swatch swatch-danger" aria-hidden="true"></span>Danger (60–100)</span>
+            <div class="gradient-legend">
+              <span>0</span>
+              <span class="gradient-bar gradient-bar-threat" aria-hidden="true"></span>
+              <span>100</span>
+            </div>
+          </div>
+          <div class="legend-group legend-survival" id="survival-legend" hidden>
+            <span class="legend-title">Survival</span>
+            <span class="legend-item"><span class="marker-key marker-crew" aria-hidden="true"></span>Crew (C)</span>
+            <span class="legend-item"><span class="marker-key marker-base" aria-hidden="true"></span>Base Camp (B)</span>
+            <span class="legend-item"><span class="marker-key marker-water" aria-hidden="true"></span>Water (W)</span>
+            <span class="legend-item"><span class="marker-key marker-shelter" aria-hidden="true"></span>Shelter (H)</span>
+            <span class="legend-item"><span class="swatch swatch-storm" aria-hidden="true"></span>Simulated Storm</span>
+            <span class="legend-item"><span class="line-key line-route" aria-hidden="true"></span>Route</span>
+            <span class="legend-item"><span class="line-key line-trail" aria-hidden="true"></span>Trail</span>
+            <span class="legend-item"><span class="swatch swatch-danger" aria-hidden="true"></span>Danger / Blocked</span>
+          </div>
+        </footer>
+      </section>
+
+      <aside class="sidebar" aria-label="Cell details and map summary">
+        <section class="panel inspector-panel" id="cell-inspector" data-mode-panel="mission">
+          <div class="panel-header">
+            <h2>Cell Inspector</h2>
+            <span id="inspector-site-badge" class="site-badge" hidden></span>
+          </div>
+
+          <dl class="metrics-list">
+            <div class="metric-row">
+              <dt>Coordinates</dt>
+              <dd id="inspector-coords">—</dd>
+            </div>
+            <div class="metric-row">
+              <dt>Terrain Type</dt>
+              <dd class="terrain-value">
+                <span id="inspector-terrain-swatch" class="swatch" hidden aria-hidden="true"></span>
+                <span id="inspector-terrain">—</span>
+              </dd>
+            </div>
+            <div class="metric-row metric-row-stacked">
+              <div class="metric-line">
+                <dt>Spice Density</dt>
+                <dd id="inspector-spice">—</dd>
+              </div>
+              <div
+                id="inspector-spice-meter"
+                class="meter"
+                role="progressbar"
+                aria-label="Spice density"
+                aria-valuemin="0"
+                aria-valuemax="100"
+                aria-valuenow="0"
+                aria-valuetext="Not loaded"
+              >
+                <div id="inspector-spice-bar" class="meter-fill" style="width: 0%"></div>
+              </div>
+            </div>
+            <div class="metric-row">
+              <dt>Traversal Cost</dt>
+              <dd id="inspector-cost">—</dd>
+            </div>
+            <div class="metric-row">
+              <dt>Seismic Activity</dt>
+              <dd id="inspector-seismic">—</dd>
+            </div>
+            <div class="metric-row metric-row-stacked">
+              <div class="metric-line">
+                <dt>Threat Level</dt>
+                <dd class="threat-headline">
+                  <span id="inspector-threat" class="muted-value">Select Threat view</span>
+                  <span id="inspector-threat-zone" class="zone-badge" hidden></span>
+                </dd>
+              </div>
+              <div id="inspector-threat-details" class="threat-details" hidden>
+                <div class="threat-meta-row">
+                  <span id="inspector-threat-mode" class="mode-tag">Current</span>
+                  <span id="inspector-threat-factor" class="factor-tag">—</span>
+                </div>
+                <p id="inspector-threat-summary" class="threat-summary-text"></p>
+                <div id="inspector-threat-breakdown" class="threat-breakdown" hidden></div>
+              </div>
+            </div>
+          </dl>
+          <p class="inspector-tip">
+            Tip: Click any tile or press Arrow keys to move selection, Enter/Space to inspect.
+          </p>
+        </section>
+
+        <section class="panel threat-summary-panel" id="threat-summary-panel" hidden>
+          <div class="panel-header">
+            <h2>Threat Summary</h2>
+            <span id="threat-summary-step" class="meta-pill">t=0</span>
+          </div>
+
+          <div class="zone-counts" aria-label="Threat zone counts">
+            <div class="count-card">
+              <span class="count-label"><span class="swatch swatch-safe" aria-hidden="true"></span>Safe</span>
+              <strong id="count-threat-safe">—</strong>
+            </div>
+            <div class="count-card">
+              <span class="count-label"><span class="swatch swatch-caution" aria-hidden="true"></span>Caution</span>
+              <strong id="count-threat-caution">—</strong>
+            </div>
+            <div class="count-card">
+              <span class="count-label"><span class="swatch swatch-danger" aria-hidden="true"></span>Danger</span>
+              <strong id="count-threat-danger">—</strong>
+            </div>
+          </div>
+
+          <div class="summary-meta threat-stats">
+            <div><span class="summary-label">Peak Threat</span><strong id="threat-peak-value">—</strong></div>
+            <div><span class="summary-label">Mean Threat</span><strong id="threat-mean-value">—</strong></div>
+          </div>
+
+          <button type="button" id="jump-peak-btn" class="shortcut-btn" hidden>
+            <span>Jump to Peak Cell</span>
+            <span id="jump-peak-detail" class="shortcut-detail">—</span>
+          </button>
+
+          <p id="threat-disclaimer" class="threat-disclaimer"></p>
+        </section>
+
+        <section class="panel summary-panel" id="map-summary" data-mode-panel="mission">
+          <div class="panel-header">
+            <h2>Map Summary</h2>
+          </div>
+
+          <div class="summary-meta">
+            <div><span class="summary-label">Generator</span><strong id="summary-generator-version">—</strong></div>
+            <div><span class="summary-label">NumPy</span><strong id="summary-numpy-version">—</strong></div>
+          </div>
+
+          <div class="terrain-counts" aria-label="Terrain cell counts">
+            <div class="count-card">
+              <span class="count-label"><span class="swatch swatch-open-desert" aria-hidden="true"></span>Open Desert</span>
+              <strong id="count-open-desert">—</strong>
+            </div>
+            <div class="count-card">
+              <span class="count-label"><span class="swatch swatch-dunes" aria-hidden="true"></span>Dunes</span>
+              <strong id="count-dunes">—</strong>
+            </div>
+            <div class="count-card">
+              <span class="count-label"><span class="swatch swatch-rocky" aria-hidden="true"></span>Rocky</span>
+              <strong id="count-rocky">—</strong>
+            </div>
+            <div class="count-card">
+              <span class="count-label"><span class="swatch swatch-hazardous" aria-hidden="true"></span>Hazardous</span>
+              <strong id="count-hazardous">—</strong>
+            </div>
+          </div>
+
+          <div class="shortcuts-section">
+            <h3>Jump to Location</h3>
+            <div id="site-shortcuts" class="site-shortcuts">
+              <p class="muted-value">Locations load with map data.</p>
+            </div>
+          </div>
+        </section>
+        <section class="panel survival-card" id="survival-crew-panel" data-mode-panel="survival" hidden>
+          <div class="panel-header">
+            <h2>Crew Status</h2>
+            <span id="survival-hazard-badge" class="zone-badge is-safe">Pending</span>
+          </div>
+
+          <dl class="metrics-list">
+            <div class="metric-row">
+              <dt>Crew Coordinates</dt>
+              <dd id="survival-crew-coords">—</dd>
+            </div>
+            <div class="metric-row">
+              <dt>Base Camp Distance</dt>
+              <dd id="survival-base-distance">—</dd>
+            </div>
+            <div class="metric-row">
+              <dt>Base Camp Direction</dt>
+              <dd id="survival-base-direction">—</dd>
+            </div>
+            <div class="metric-row">
+              <dt>Current Tile Hazard</dt>
+              <dd id="survival-current-hazard" class="muted-value">—</dd>
+            </div>
+          </dl>
+
+          <div class="survival-nav-grid">
+            <div class="compass-box" aria-label="Compass pointing toward next route step">
+              <div class="compass-dial" id="survival-compass-dial">
+                <span class="compass-cardinal compass-n">N</span>
+                <span class="compass-cardinal compass-e">E</span>
+                <span class="compass-cardinal compass-s">S</span>
+                <span class="compass-cardinal compass-w">W</span>
+                <span class="compass-needle" id="survival-compass-needle" aria-hidden="true"></span>
+              </div>
+              <span class="compass-readout" id="survival-compass-readout">Bearing: —</span>
+            </div>
+
+            <div class="dpad" role="group" aria-label="Crew movement controls">
+              <button type="button" class="btn btn-secondary btn-compact dpad-n" data-move-dir="N">N</button>
+              <button type="button" class="btn btn-secondary btn-compact dpad-w" data-move-dir="W">W</button>
+              <span class="dpad-center" aria-hidden="true">100m</span>
+              <button type="button" class="btn btn-secondary btn-compact dpad-e" data-move-dir="E">E</button>
+              <button type="button" class="btn btn-secondary btn-compact dpad-s" data-move-dir="S">S</button>
+            </div>
+          </div>
+          <p class="inspector-tip">Click a tile, use Arrow keys, or tap N/E/S/W to move the crew (1 tile = 100 m).</p>
+        </section>
+
+        <section class="panel survival-card" id="survival-decision-panel" data-mode-panel="survival" hidden>
+          <div class="panel-header">
+            <h2>Stay or Move</h2>
+            <span id="survival-decision-badge" class="decision-badge">PENDING</span>
+          </div>
+
+          <div class="survival-context-flags" role="group" aria-label="Crew situational factors">
+            <label class="flag-check">
+              <input type="checkbox" id="survival-vehicle-check">
+              <span>Vehicle nearby</span>
+            </label>
+            <label class="flag-check">
+              <input type="checkbox" id="survival-route-known-check">
+              <span>Someone knows route</span>
+            </label>
+            <label class="flag-check flag-check-danger">
+              <input type="checkbox" id="survival-emergency-check">
+              <span>Emergency symptoms (confusion / fainting)</span>
+            </label>
+          </div>
+
+          <div id="survival-emergency-alert" class="survival-emergency-alert" role="alert" hidden>
+            EMERGENCY SYMPTOMS REPORTED — DO NOT MOVE ON FOOT. Shelter in shade immediately and seek emergency help.
+          </div>
+
+          <p id="survival-decision-reason" class="threat-summary-text muted-value">
+            Recommendation will appear once Survival Mode connects to the backend API.
+          </p>
+
+          <div id="survival-timing-advice" class="survival-timing-banner" hidden></div>
+
+          <div class="decision-meta-grid" id="survival-decision-meta" hidden>
+            <div><span class="summary-label">Route Distance</span><strong id="survival-decision-distance">—</strong></div>
+            <div><span class="summary-label">Est. Route Water</span><strong id="survival-decision-water">—</strong></div>
+            <div><span class="summary-label">1.5&times; Safety Margin</span><strong id="survival-decision-margin">—</strong></div>
+          </div>
+
+          <div class="decision-lists">
+            <div>
+              <h3>Passed Conditions</h3>
+              <ul id="survival-passed-list" class="condition-list is-passed">
+                <li class="muted-value">—</li>
+              </ul>
+            </div>
+            <div>
+              <h3>Failed Conditions</h3>
+              <ul id="survival-failed-list" class="condition-list is-failed">
+                <li class="muted-value">—</li>
+              </ul>
+            </div>
+          </div>
+
+          <div id="survival-reinforcers-block" class="reinforcers-block" hidden>
+            <h3>Stay Reinforcers</h3>
+            <ul id="survival-reinforcers-list" class="condition-list"></ul>
+          </div>
+
+          <p class="threat-disclaimer" id="survival-decision-note">
+            Prototype decision aid based on simplified rules — not a real emergency navigation system or medical advice.
+          </p>
+        </section>
+      </aside>
+    </main>
+
+    <section class="panel planner-panel" id="extraction-planner" data-mode-panel="mission" aria-label="Extraction Intelligence Planner">
+      <div class="planner-header">
+        <div class="planner-title-group">
+          <div class="planner-heading-row">
+            <h2>Extraction Intelligence</h2>
+            <span class="mode-tag planner-badge">Deterministic &middot; Simulated</span>
+          </div>
+          <p class="planner-subtitle">
+            Evaluates existing extraction sites using spice yield, threat exposure, approximate corridor travel, and water reserve constraints.
+          </p>
+        </div>
+
+        <form id="planner-form" class="planner-controls" novalidate>
+          <div class="threat-field">
+            <label for="planner-water-input" class="control-label">Water Budget (L)</label>
+            <input
+              type="number"
+              id="planner-water-input"
+              name="water_budget"
+              class="input-compact input-planner"
+              min="1"
+              max="1000"
+              step="1"
+              value="100"
+              inputmode="decimal"
+            >
+          </div>
+          <div class="threat-field">
+            <label for="planner-threat-input" class="control-label">Max Threat</label>
+            <input
+              type="number"
+              id="planner-threat-input"
+              name="max_threat"
+              class="input-compact input-planner"
+              min="0"
+              max="100"
+              step="1"
+              value="60"
+              inputmode="decimal"
+            >
+          </div>
+          <div class="threat-field">
+            <label for="planner-spice-input" class="control-label">Min Spice</label>
+            <input
+              type="number"
+              id="planner-spice-input"
+              name="min_spice"
+              class="input-compact input-planner"
+              min="0"
+              max="100"
+              step="1"
+              value="20"
+              inputmode="decimal"
+            >
+          </div>
+          <div class="threat-actions">
+            <button type="submit" id="planner-update-btn" class="btn btn-primary btn-compact">Update Plan</button>
+            <button type="button" id="planner-reset-btn" class="btn btn-secondary btn-compact">Reset Defaults</button>
+          </div>
+        </form>
+      </div>
+
+      <div id="planner-forecast-notice" class="planner-forecast-notice" role="status" aria-live="polite" hidden></div>
+
+      <div id="planner-recommendation" class="recommendation-banner is-loading" aria-live="polite">
+        <div class="recommendation-main">
+          <div class="recommendation-label-row">
+            <span id="planner-rec-badge" class="rec-badge">Loading</span>
+            <strong id="planner-rec-title">Calculating extraction recommendation…</strong>
+          </div>
+          <p id="planner-rec-reason" class="recommendation-reason"></p>
+        </div>
+        <button type="button" id="planner-focus-rec-btn" class="btn btn-secondary btn-compact" hidden>
+          Focus on Map
+        </button>
+      </div>
+
+      <div id="ranked-sites-grid" class="ranked-sites-grid" aria-label="Ranked extraction sites"></div>
+
+      <footer class="planner-footer">
+        <span id="planner-disclaimer">Simulated planning model — loading assumptions…</span>
+        <span id="planner-version" class="planner-version">Planner —</span>
+      </footer>
+    </section>
+
+    <section class="panel comparison-panel" id="mission-comparison" data-mode-panel="mission" aria-label="Counterfactual Mission Comparison">
+      <div class="comparison-header">
+        <div class="planner-title-group">
+          <div class="planner-heading-row">
+            <h2>Mission Comparison</h2>
+            <span class="mode-tag comparison-badge">Deterministic &middot; Counterfactual Simulation</span>
+          </div>
+          <p class="planner-subtitle">
+            Compares Extract Now, Wait, and Relocate from identical initial terrain, threat conditions, and shared Extraction Intelligence constraints.
+          </p>
+        </div>
+
+        <form id="comparison-form" class="comparison-controls" novalidate>
+          <div class="threat-field">
+            <label for="comparison-wait-input" class="control-label">Wait Steps</label>
+            <input
+              type="number"
+              id="comparison-wait-input"
+              name="wait_steps"
+              class="input-compact input-planner"
+              min="1"
+              max="20"
+              step="1"
+              value="3"
+              inputmode="numeric"
+            >
+          </div>
+          <div class="threat-actions">
+            <button type="submit" id="comparison-apply-btn" class="btn btn-primary btn-compact">Compare Strategies</button>
+            <button type="button" id="comparison-reset-btn" class="btn btn-secondary btn-compact">Reset</button>
+          </div>
+        </form>
+      </div>
+
+      <div id="comparison-constraints-bar" class="comparison-constraints-bar" aria-live="polite">
+        <span class="constraint-chip">Start Step: <strong id="comp-step-label">t=0</strong></span>
+        <span class="constraint-chip">Wait Delay: <strong id="comp-wait-label">3 steps</strong></span>
+        <span class="constraint-chip">Standby Cost: <strong id="comp-standby-label">—</strong></span>
+        <span class="constraint-chip">Water Budget: <strong id="comp-budget-label">—</strong></span>
+        <span class="constraint-chip">Max Threat: <strong id="comp-max-threat-label">—</strong></span>
+        <span class="constraint-chip">Min Spice: <strong id="comp-min-spice-label">—</strong></span>
+      </div>
+
+      <div id="comparison-banner" class="recommendation-banner is-loading" aria-live="polite">
+        <div class="recommendation-main">
+          <div class="recommendation-label-row">
+            <span id="comparison-rec-badge" class="rec-badge">Loading</span>
+            <strong id="comparison-rec-title">Evaluating mission strategies…</strong>
+          </div>
+          <p id="comparison-rec-reason" class="recommendation-reason"></p>
+        </div>
+      </div>
+
+      <div id="comparison-cards-grid" class="comparison-cards-grid" aria-label="Counterfactual scenario cards"></div>
+
+      <div id="comparison-charts-grid" class="comparison-charts-grid" aria-label="Scenario metric comparison charts"></div>
+
+      <footer class="planner-footer">
+        <span id="comparison-disclaimer">Simulated counterfactual comparison — loading assumptions…</span>
+        <span id="comparison-version" class="planner-version">Comparator —</span>
+      </footer>
+    </section>
+
+    <section class="survival-lower-grid" id="survival-lower-section" data-mode-panel="survival" aria-label="Water, heat, and nearest help" hidden>
+      <section class="panel survival-card" id="survival-water-panel">
+        <div class="panel-header">
+          <h2>Water &amp; Heat Survival</h2>
+          <span id="survival-water-status" class="zone-badge">Pending</span>
+        </div>
+
+        <form id="survival-water-form" class="survival-water-form" novalidate>
+          <div class="threat-field">
+            <label for="survival-water-input" class="control-label">Water (L)</label>
+            <input type="number" id="survival-water-input" class="input-compact input-planner" min="0.1" max="1000" step="0.5" value="6">
+          </div>
+          <div class="threat-field">
+            <label for="survival-people-input" class="control-label">People</label>
+            <input type="number" id="survival-people-input" class="input-compact input-planner" min="1" max="50" step="1" value="2">
+          </div>
+          <div class="threat-field">
+            <label for="survival-activity-select" class="control-label">Activity</label>
+            <select id="survival-activity-select" class="select-compact">
+              <option value="resting" selected>Resting</option>
+              <option value="walking">Walking</option>
+            </select>
+          </div>
+          <div class="threat-field">
+            <label for="survival-temp-input" class="control-label">Temp (&deg;C)</label>
+            <input type="number" id="survival-temp-input" class="input-compact input-planner" min="-10" max="65" step="1" value="35">
+          </div>
+          <div class="survival-water-actions">
+            <button type="submit" id="survival-water-apply-btn" class="btn btn-primary btn-compact">Update Water &amp; Heat</button>
+            <span id="survival-heat-badge" class="mode-tag water-heat-badge" hidden>+25% Heat (&ge;40&deg;C)</span>
+          </div>
+        </form>
+
+        <div class="summary-meta survival-water-metrics">
+          <div><span class="summary-label">Water Remaining</span><strong id="survival-water-remaining">—</strong></div>
+          <div><span class="summary-label">Hourly Rate</span><strong id="survival-water-rate">—</strong></div>
+          <div><span class="summary-label">Est. Hours Remaining</span><strong id="survival-water-hours">—</strong></div>
+        </div>
+
+        <div id="survival-water-chart" class="survival-water-chart-wrap" aria-label="Water consumption over time chart">
+          <p class="muted-value">Water consumption graph will render when Survival Mode connects to the API.</p>
+        </div>
+
+        <p class="threat-disclaimer" id="survival-water-disclaimer">
+          Simplified simulation assumptions, not medical advice. Seek shade and rest during peak heat, and never restrict necessary hydration.
+        </p>
+      </section>
+
+      <section class="panel survival-card" id="survival-help-panel">
+        <div class="panel-header">
+          <h2>Nearest Help</h2>
+          <span class="meta-pill">1 tile = 100 m</span>
+        </div>
+        <div id="survival-help-list" class="survival-help-list">
+          <p class="muted-value">Simulated water points, shelters, and Base Camp routes will appear here once connected.</p>
+        </div>
+        <div id="survival-help-empty" class="survival-empty-state" hidden>
+          Stay, shelter and signal for help.
+        </div>
+      </section>
+    </section>
+
+    <section class="ops-bottom-grid" aria-label="Engine modules and live event feed">
+      <section class="panel engine-modules-panel" id="engine-modules" aria-label="Five Engine Status Modules">
+        <div class="panel-header">
+          <h2>Engine Modules</h2>
+          <span class="meta-pill">Live API State</span>
+        </div>
+        <div class="engine-grid">
+          <button type="button" class="engine-card" data-jump-target="terrain-map">
+            <div class="engine-card-top">
+              <strong>Spice Engine</strong>
+              <span id="eng-spice-badge" class="zone-badge is-safe">Pending</span>
+            </div>
+            <span id="eng-spice-detail" class="engine-detail">Terrain &amp; spice field</span>
+          </button>
+
+          <button type="button" class="engine-card" data-jump-target="survival-help-panel">
+            <div class="engine-card-top">
+              <strong>Pathfinding Engine</strong>
+              <span id="eng-path-badge" class="zone-badge is-safe">Standby</span>
+            </div>
+            <span id="eng-path-detail" class="engine-detail">A* survival routing</span>
+          </button>
+
+          <button type="button" class="engine-card" data-jump-target="threat-summary-panel">
+            <div class="engine-card-top">
+              <strong>Sandworm Engine</strong>
+              <span id="eng-threat-badge" class="zone-badge is-safe">Standby</span>
+            </div>
+            <span id="eng-threat-detail" class="engine-detail">Simulated seismic threat</span>
+          </button>
+
+          <button type="button" class="engine-card" data-jump-target="extraction-planner">
+            <div class="engine-card-top">
+              <strong>Water Engine</strong>
+              <span id="eng-water-badge" class="zone-badge is-safe">Pending</span>
+            </div>
+            <span id="eng-water-detail" class="engine-detail">Budget &amp; survival use</span>
+          </button>
+
+          <button type="button" class="engine-card" data-jump-target="command-overview">
+            <div class="engine-card-top">
+              <strong>Security Engine</strong>
+              <span id="eng-security-badge" class="zone-badge is-safe">Checking</span>
+            </div>
+            <span id="eng-security-detail" class="engine-detail">SQLite health · Ledger pending</span>
+          </button>
+        </div>
+      </section>
+
+      <section class="panel event-feed-panel" id="event-feed-panel" aria-label="Live Event Feed">
+        <div class="panel-header event-feed-header">
+          <div class="event-feed-title-group">
+            <h2>Live Event Feed</h2>
+            <span id="event-feed-count" class="meta-pill">0</span>
+          </div>
+          <button
+            type="button"
+            id="event-feed-toggle"
+            class="btn btn-secondary btn-compact"
+            aria-expanded="true"
+            aria-controls="event-feed-body"
+          >
+            Collapse
+          </button>
+        </div>
+        <div id="event-feed-body" class="event-feed-body">
+          <ul id="event-feed-list" class="event-feed-list">
+            <li class="event-item is-info">
+              <span class="event-badge">INFO</span>
+              <span class="event-time">—</span>
+              <span class="event-text">Initializing command interface…</span>
+            </li>
+          </ul>
+        </div>
+      </section>
+    </section>
+
+    <script type="module" src="{{ url_for('static', filename='js/main.js') }}"></script>
+    {% endif %}
+  </div>
+</body>
+</html>
